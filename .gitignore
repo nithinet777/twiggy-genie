@@ -28,3 +28,5 @@ Thumbs.db
 *.tsbuildinfo
 next-env.d.ts
 .vercel/
+.pglite-data/
+evals/latest.json

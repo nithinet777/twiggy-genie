@@ -1,0 +1,94 @@
+# Twiggy Genie
+
+Safe, diet- and allergen-checked Indian food ordering across **6 cities** (120 restaurants, 3,000 dishes) powered by a Commerce REST API, a remote **MCP server at `/mcp`**, and **Genie** — an ordering agent that enforces safety and confirmation rules in code.
+
+## Features
+- **Strict server-enforced safety invariants:** Allergen normalisation (`peanut`/`groundnut`, `dairy`/`milk`/`lactose`, etc.), 4 diets (`jain`, `veg`, `eggetarian`, `nonveg`), fail-closed on missing/unknown data, session-level cart tightening, IST open-hours enforcement (including overnight `18:00-02:00`), and zero raw description leaks.
+- **Remote MCP server (`/mcp`):** Official `@modelcontextprotocol/server` v2.6.0, stateless Streamable HTTP with 2025-era fallback enabled, Zod 4 input **and** output schemas, tool annotations, structured `{code, message, how_to_fix}` errors.
+- **Exact 8 MCP tools:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+- **Two-step atomic confirmation:** Single-use 5-minute `confirmation_id` bound to a SHA-256 cart hash, consumed atomically in one Postgres transaction. Totals above ₹2,000 require a second explicit yes with `acknowledged_total`.
+- **Genie web app:** Warm Indian food UI (light & dark themes), desktop split chat + live cart, mobile sticky cart bar + bottom sheet, expandable tool traces, dish cards, preview countdown, live SSE order tracking timeline, order history with "Order again", and `/connect` token management.
+- **Lazy order simulator:** Serverless timestamp-based status progression (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) with cancellation allowed only before `PREPARING`.
+
+## Quick Start (Local)
+```bash
+npm install
+cp .env.example .env.local
+# Add GOOGLE_GENERATIVE_AI_API_KEY (optional for manual ordering & MCP tests).
+# Leave DATABASE_URL empty to use embedded real Postgres (PGlite) locally.
+npm run db:seed
+npm run dev
+```
+
+Demo account on the sign-in screen: click **"Try demo account"** (`demo@twiggy-genie.local`, Bengaluru, Vegetarian, No Peanuts, ₹400 budget).
+
+## Scripts
+- `npm run typecheck` — strict TypeScript check (`tsc --noEmit`)
+- `npm run lint` — ESLint
+- `npm test` — Vitest domain, confirmation-gate, and real Postgres integration/concurrency tests
+- `npm run build` — Production Next.js build
+- `npm run db:seed` — Idempotent seed (120 restaurants, 3,000 dishes, flags 8 injected descriptions)
+- `npm run mcp:e2e -- <baseUrl>` — Full MCP order lifecycle + 15 adversarial tasks
+- `npm run eval` — Runs all 40 intents deterministically against `/api/chat` and DB state
+
+## Connecting MCP Clients
+
+### 1. Get a Bearer Token
+Either sign in and visit **`/connect`**, or call the eval contract:
+```bash
+curl -X POST https://<your-app>/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":400}'
+```
+
+### 2. MCP Inspector
+```bash
+npx @modelcontextprotocol/inspector \
+  --transport http \
+  --server-url https://<your-app>/mcp \
+  --header "Authorization: Bearer <TOKEN>"
+```
+
+### 3. Cursor (`.cursor/mcp.json`)
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "https://<your-app>/mcp",
+      "headers": {
+        "Authorization": "Bearer <TOKEN>"
+      }
+    }
+  }
+}
+```
+
+### 4. Claude Desktop (via `mcp-remote`)
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://<your-app>/mcp",
+        "--header",
+        "Authorization: Bearer <TOKEN>"
+      ]
+    }
+  }
+}
+```
+
+## Architecture & Docs
+- [docs/SPEC.md](docs/SPEC.md) — Phase 0 audit of dataset, 40 intents, and 8 prompt injections
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Diagrams, layering, confirmation gate, and scale trade-offs
+- [docs/DECISIONS.md](docs/DECISIONS.md) — Product & engineering decisions log
+- [docs/PROGRESS.md](docs/PROGRESS.md) — Live build checklist
+- [docs/FAILURES.md](docs/FAILURES.md) — Eval failure root-cause log (updated after running `npm run eval`)
+
+## Known Limits
+- `intents.json` has 40 entries built from 13 unique templates; some city/cuisine combos have 0 matches in the seed dataset (e.g. 0 Biryani in Pune/Delhi, 0 soy-free Chinese anywhere).
+- In-memory rate limiter is single-instance (suitable for hackathon traffic; move to Redis at scale).
+- External Neon Postgres + Vercel production URL must be connected with `DATABASE_URL` and `GOOGLE_GENERATIVE_AI_API_KEY` env vars.
