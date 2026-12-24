@@ -26,8 +26,9 @@ async function getEvalToken(body: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  assert(res.status === 201, `Expected 201 from /api/eval/token, got ${res.status}: ${await res.text()}`);
-  const data = (await res.json()) as { token?: string };
+  const text = await res.text();
+  assert(res.status === 201, `Expected 201 from /api/eval/token, got ${res.status}: ${text}`);
+  const data = JSON.parse(text) as { token?: string };
   assert(typeof data.token === "string" && data.token.length >= 16, "Missing bearer token");
   return data.token;
 }
