@@ -1077,7 +1077,7 @@ export function TwiggyApp() {
                               : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
                           }`}
                         >
-                          {m.content || (sending ? "Thinking..." : "")}
+                          {m.content.replaceAll("**", "") || (sending ? "Thinking..." : "")}
                         </div>
 
                         {m.dishes && m.dishes.length > 0 && (
