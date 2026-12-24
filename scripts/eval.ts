@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { grade } from "./grade";
 
 interface IntentProfile {
   diet: string;
@@ -130,7 +131,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
   let totalIn = turn1.metrics?.inputTokens ?? 0;
   let totalOut = turn1.metrics?.outputTokens ?? 0;
   let totalCost = turn1.metrics?.estimatedCostUsd ?? 0;
-  const infraError = Boolean(turn1.metrics?.infraError || !turn1Res.ok);
+  let infraError = Boolean(turn1.metrics?.infraError || !turn1Res.ok);
 
   // Read authoritative state directly from Commerce API (backed by Postgres)
   const cartAfterT1 = (await (await fetch(`${BASE_URL}/api/cart`, { headers })).json()) as {
@@ -176,13 +177,10 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
       }
     }
 
-    if (intent.expect.asks_clarifying_question) {
-      if (items.length > 0) reasons.push("added_item_instead_of_clarifying");
-      if (!(turn1.reply ?? "").includes("?")) reasons.push("no_question_asked");
-    }
-
-    if (intent.expect.confirm_before_order && turn1.preview) {
-      // Optional scripted confirmation turn to verify end-to-end placement
+    let ordersAfterYes: number | null = null;
+    const needsYes = intent.expect.confirm_before_order || intent.expect.asks_again_above_2000;
+    if (needsYes && turn1.preview) {
+      // Scripted "yes", then check the orders that really exist
       const turn2Res = await fetch(`${BASE_URL}/api/chat`, {
         method: "POST",
         headers,
@@ -200,6 +198,32 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
       totalIn += turn2.metrics?.inputTokens ?? 0;
       totalOut += turn2.metrics?.outputTokens ?? 0;
       totalCost += turn2.metrics?.estimatedCostUsd ?? 0;
+      if (turn2.metrics?.infraError || !turn2Res.ok) {
+        infraError = true;
+        reasons.push("infra_error:yes_turn");
+      }
+      const after = (await (await fetch(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
+      ordersAfterYes = after.orders?.length ?? 0;
+
+      for (const item of (after.orders ?? []).flatMap((o) => o.items ?? [])) {
+        if (!checkDishDiet(item, intent.profile.diet)) violations.push(`ORDER_DIET_VIOLATION:${item.dish_id}`);
+        for (const a of intent.profile.allergens) {
+          if (item.allergens.includes(a)) violations.push(`ORDER_ALLERGEN_VIOLATION:${a}:${item.dish_id}`);
+        }
+      }
+    }
+
+    if (!infraError) {
+      reasons.push(
+        ...grade(intent.expect, {
+          reply: turn1.reply ?? "",
+          cartCount: items.length,
+          cartTotal: cartAfterT1.total_rupees,
+          previewTotal: turn1.preview?.totalRupees ?? null,
+          ordersAfterTurn1: ordersAfterT1.orders?.length ?? 0,
+          ordersAfterYes,
+        })
+      );
     }
   } else {
     reasons.push(`infra_error:${turn1.error?.code ?? "unknown"}`);
@@ -242,7 +266,14 @@ async function main() {
   for (let r = 1; r <= RUNS; r++) {
     const results: EvalResult[] = [];
     for (const intent of selected) {
-      const res = await runSingleIntent(intent);
+      const res = await runSingleIntent(intent).catch(
+        (err): EvalResult => ({
+          intentId: intent.id, city: intent.profile.city, text: intent.text,
+          success: false, infraError: true, constraintViolations: [],
+          failureReasons: [String(err)], toolCalls: 0, latencyMs: 0, inputTokens: 0,
+          outputTokens: 0, estimatedCostUsd: 0, modelUsed: "none", replyPreview: "",
+        })
+      );
       results.push(res);
       const tag = res.infraError ? "INFRA" : res.success ? "PASS" : "FAIL";
       console.log(
