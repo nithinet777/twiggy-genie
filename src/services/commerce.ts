@@ -42,6 +42,11 @@ export interface SearchFilters {
   maxEtaMinutes?: number;
   excludeAllergens?: string[];
   now?: Date;
+  /** Browse screen only: narrow by food type. Never widens the diet rules. */
+  vegType?: string;
+  /** Browse screen only: return more than the compact default used by MCP. */
+  restaurantLimit?: number;
+  dishesPerRestaurant?: number;
 }
 
 export interface SearchDishResult {
@@ -176,6 +181,8 @@ export async function searchRestaurants(userId: string, filters: SearchFilters) 
     const rest = openRestMap.get(d.restaurantId);
     if (!rest) continue;
 
+    if (filters.vegType && d.vegType !== filters.vegType) continue;
+
     // Hard safety gates (never bypassed by ranking or query text)
     if (!checkDietCompatibility({ vegType: d.vegType, jainFriendly: d.jainFriendly, allergens: d.allergens }, effectiveDiet).safe) {
       continue;
@@ -261,7 +268,7 @@ export async function searchRestaurants(userId: string, filters: SearchFilters) 
   for (const [restId, items] of scoredByRestaurant.entries()) {
     const rest = openRestMap.get(restId)!;
     items.sort((a, b) => b.score - a.score || a.dish.price_paise - b.dish.price_paise);
-    const topDishes = items.slice(0, 3);
+    const topDishes = items.slice(0, filters.dishesPerRestaurant ?? 3);
     const first = topDishes[0]!;
     rankedRestaurants.push({
       topScore: first.score,
@@ -288,7 +295,7 @@ export async function searchRestaurants(userId: string, filters: SearchFilters) 
     city: profile.city,
     applied_diet: effectiveDiet,
     excluded_allergens: effectiveAllergens,
-    restaurants: rankedRestaurants.slice(0, 5).map((r) => r.out),
+    restaurants: rankedRestaurants.slice(0, filters.restaurantLimit ?? 5).map((r) => r.out),
     total_matching_restaurants: rankedRestaurants.length,
   };
 }

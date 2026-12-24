@@ -32,6 +32,9 @@ export async function GET(req: Request) {
       minRating: num("min_rating"),
       maxEtaMinutes: num("max_eta_minutes"),
       excludeAllergens,
+      vegType: searchParams.get("veg_type") || undefined,
+      restaurantLimit: 20,
+      dishesPerRestaurant: 25,
     });
     return NextResponse.json(result);
   } catch (err) {

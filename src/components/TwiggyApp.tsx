@@ -286,6 +286,11 @@ export function TwiggyApp() {
   const [browseQuery, setBrowseQuery] = useState("");
   const [browseDishes, setBrowseDishes] = useState<DishCard[]>([]);
   const [browseLoading, setBrowseLoading] = useState(false);
+  const [vegType, setVegType] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [maxEta, setMaxEta] = useState("");
+  const [minRating, setMinRating] = useState("");
+  const [sortBy, setSortBy] = useState("best");
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
@@ -351,9 +356,13 @@ export function TwiggyApp() {
     async (q = browseQuery) => {
       setBrowseLoading(true);
       try {
-        const url = q.trim()
-          ? `/api/restaurants?query=${encodeURIComponent(q.trim())}`
-          : "/api/restaurants";
+        const params = new URLSearchParams();
+        if (q.trim()) params.set("query", q.trim());
+        if (vegType) params.set("veg_type", vegType);
+        if (maxPrice) params.set("max_price", maxPrice);
+        if (maxEta) params.set("max_eta_minutes", maxEta);
+        if (minRating) params.set("min_rating", minRating);
+        const url = `/api/restaurants?${params.toString()}`;
         const res = await fetch(url);
         if (!res.ok) return;
         const data = (await res.json()) as {
@@ -370,8 +379,18 @@ export function TwiggyApp() {
         setBrowseLoading(false);
       }
     },
-    [browseQuery]
+    [browseQuery, vegType, maxPrice, maxEta, minRating]
   );
+
+  const sortedDishes = [...browseDishes]
+    .sort((a, b) =>
+      sortBy === "price_low" ? a.price_rupees - b.price_rupees
+      : sortBy === "price_high" ? b.price_rupees - a.price_rupees
+      : sortBy === "rating" ? b.rating - a.rating
+      : sortBy === "fastest" ? a.eta_minutes - b.eta_minutes
+      : 0
+    )
+    .slice(0, 60);
 
   useEffect(() => {
     if (activeTab === "browse" && authState === "ready") {
@@ -868,6 +887,66 @@ export function TwiggyApp() {
                 </button>
               </form>
 
+              <div className="mb-5 flex flex-wrap gap-2">
+                {[
+                  {
+                    label: "Food type",
+                    value: vegType,
+                    set: setVegType,
+                    options: [
+                      ["", "All types"],
+                      ["veg", "Veg"],
+                      ["egg", "Egg"],
+                      ["nonveg", "Non-veg"],
+                    ],
+                  },
+                  {
+                    label: "Price",
+                    value: maxPrice,
+                    set: setMaxPrice,
+                    options: [["", "Any price"], ["150", "Under ₹150"], ["300", "Under ₹300"], ["500", "Under ₹500"]],
+                  },
+                  {
+                    label: "Delivery time",
+                    value: maxEta,
+                    set: setMaxEta,
+                    options: [["", "Any time"], ["20", "Within 20 min"], ["30", "Within 30 min"], ["45", "Within 45 min"]],
+                  },
+                  {
+                    label: "Rating",
+                    value: minRating,
+                    set: setMinRating,
+                    options: [["", "Any rating"], ["4", "4.0★ and up"], ["4.5", "4.5★ and up"]],
+                  },
+                  {
+                    label: "Sort",
+                    value: sortBy,
+                    set: setSortBy,
+                    options: [
+                      ["best", "Best match"],
+                      ["price_low", "Price: low to high"],
+                      ["price_high", "Price: high to low"],
+                      ["rating", "Top rated"],
+                      ["fastest", "Fastest delivery"],
+                    ],
+                  },
+                ].map((f) => (
+                  <select
+                    key={f.label}
+                    aria-label={f.label}
+                    value={f.value}
+                    onChange={(e) => f.set(e.target.value)}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--text)]"
+                  >
+                    {f.options.map(([value, text]) => (
+                      <option key={value} value={value}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                ))}
+              </div>
+
               {browseLoading ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {[1, 2, 3, 4].map((i) => (
@@ -886,7 +965,7 @@ export function TwiggyApp() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {browseDishes.map((d) => (
+                  {sortedDishes.map((d) => (
                     <div
                       key={d.dish_id}
                       className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm"

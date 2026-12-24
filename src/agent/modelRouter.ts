@@ -49,7 +49,7 @@ function buildModel(spec: string): ModelCandidate | null {
       apiKey,
       baseURL: "https://api.groq.com/openai/v1",
     });
-    return { id: `groq:${modelName}`, provider, modelName, model: groq(modelName) };
+    return { id: `groq:${modelName}`, provider, modelName, model: groq.chat(modelName) };
   }
 
   if (provider === "openai") {
@@ -63,8 +63,8 @@ function buildModel(spec: string): ModelCandidate | null {
 }
 
 export function getModelCandidates(): ModelCandidate[] {
-  const primarySpec = process.env.AGENT_PRIMARY_MODEL ?? "google:gemini-2.5-flash";
-  const fallbackSpecs = (process.env.AGENT_FALLBACK_MODELS ?? "")
+  const primarySpec = process.env.AGENT_PRIMARY_MODEL ?? "google:gemini-3.5-flash-lite";
+  const fallbackSpecs = (process.env.AGENT_FALLBACK_MODELS ?? "google:gemini-3.5-flash,groq:openai/gpt-oss-120b")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
@@ -90,7 +90,9 @@ export function isRetryableModelError(err: unknown): boolean {
     typeof err === "object" && err !== null && "statusCode" in err
       ? Number((err as { statusCode?: unknown }).statusCode)
       : undefined;
-  if (status === 429 || (status !== undefined && status >= 500)) return true;
+  // 404 means this model ID is retired or closed to this key: try the next one.
+  if (status === 404 || status === 429 || (status !== undefined && status >= 500)) return true;
+  if (/not[_ ]found|no longer available|decommissioned|does not exist/i.test(msg)) return true;
   return /\b(429|500|502|503|504|rate limit|quota|resource exhausted|timeout|overloaded|unavailable)\b/i.test(
     msg
   );

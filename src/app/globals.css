@@ -68,3 +68,33 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* chat messages */
+  .max-w-2xl.space-y-5 > div {
+    animation: rise 0.3s ease-out backwards;
+  }
+
+  /* dish cards */
+  .grid.max-w-xl > div {
+    animation: rise 0.35s ease-out backwards;
+    transition: translate 0.2s, box-shadow 0.2s;
+  }
+  .grid.max-w-xl > div:nth-child(2) { animation-delay: 0.06s; }
+  .grid.max-w-xl > div:nth-child(3) { animation-delay: 0.12s; }
+  .grid.max-w-xl > div:nth-child(4) { animation-delay: 0.18s; }
+  .grid.max-w-xl > div:hover {
+    translate: 0 -3px;
+    box-shadow: 0 8px 20px rgb(0 0 0 / 0.18);
+  }
+
+  button {
+    transition: scale 0.15s, background-color 0.2s, color 0.2s;
+  }
+  button:active { scale: 0.96; }
+}

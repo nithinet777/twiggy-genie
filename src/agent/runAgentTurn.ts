@@ -363,7 +363,11 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
       } catch (err) {
         lastError = err;
         console.warn(`Model ${candidate.id} failed:`, err instanceof Error ? err.message : String(err));
-        if (!isRetryableModelError(err) || placeOrderAttempted) {
+        // Re-running a turn after a cart or order change could apply it twice.
+        const changedState = toolCalls.some((t) =>
+          ["add_to_cart", "place_order", "cancel_order"].includes(t.toolName)
+        );
+        if (!isRetryableModelError(err) || placeOrderAttempted || changedState) {
           break;
         }
       }
