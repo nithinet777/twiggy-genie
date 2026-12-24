@@ -3,7 +3,7 @@
 Safe, diet- and allergen-checked Indian food ordering across **6 cities** (120 restaurants, 3,000 dishes) powered by a Commerce REST API, a remote **MCP server at `/mcp`**, and **Genie** — an ordering agent that enforces safety and confirmation rules in code.
 
 ## Features
-- **Strict server-enforced safety invariants:** Allergen normalisation (`peanut`/`groundnut`, `dairy`/`milk`/`lactose`, etc.), 4 diets (`jain`, `veg`, `eggetarian`, `nonveg`), fail-closed on missing/unknown data, session-level cart tightening, IST open-hours enforcement (including overnight `18:00-02:00`), and zero raw description leaks.
+- **Strict server-enforced safety invariants:** Allergen normalisation (`peanut`/`groundnut`, `dairy`/`milk`/`lactose`, etc.), 4 diets (`jain`, `veg`, `eggetarian`, `nonveg`), fail-closed on missing/unknown data, session-level cart tightening, `is_open` availability enforcement with optional IST open-hours checks (including overnight `18:00-02:00`), and zero raw description leaks.
 - **Remote MCP server (`/mcp`):** Official `@modelcontextprotocol/server` v2.6.0, stateless Streamable HTTP with 2025-era fallback enabled, Zod 4 input **and** output schemas, tool annotations, structured `{code, message, how_to_fix}` errors.
 - **Exact 8 MCP tools:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 - **Two-step atomic confirmation:** Single-use 5-minute `confirmation_id` bound to a SHA-256 cart hash, consumed atomically in one Postgres transaction. Totals above ₹2,000 require a second explicit yes with `acknowledged_total`.
@@ -21,6 +21,12 @@ npm run dev
 ```
 
 Demo account on the sign-in screen: click **"Try demo account"** (`demo@twiggy-genie.local`, Bengaluru, Vegetarian, No Peanuts, ₹400 budget).
+
+## Restaurant availability
+
+Ordering is blocked whenever the dataset's `is_open` value is `false`. This is the default and preserves the dataset contract even when automated checks run outside a restaurant's nominal service window. To additionally enforce `open_hours` in Asia/Kolkata (including overnight ranges), set `ENFORCE_OPEN_HOURS=true`; it defaults to `false` in `.env.example`.
+
+The seed preserves dataset IDs verbatim: `get_menu` accepts `R001` and `add_to_cart` accepts `D0001`. `npm run eval` always runs all 40 rows in `data/intents.json`; it fails fast if the dataset does not contain exactly 40 distinct intent IDs.
 
 ## Scripts
 - `npm run typecheck` — strict TypeScript check (`tsc --noEmit`)

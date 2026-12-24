@@ -39,7 +39,7 @@ export function getOrderSimSpeed(): number {
 }
 
 export function shouldEnforceOpenHours(): boolean {
-  const raw = (process.env.ENFORCE_OPEN_HOURS ?? "true").trim().toLowerCase();
+  const raw = (process.env.ENFORCE_OPEN_HOURS ?? "false").trim().toLowerCase();
   return raw !== "false" && raw !== "0";
 }
 

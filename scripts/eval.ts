@@ -54,8 +54,6 @@ interface EvalResult {
 }
 
 const BASE_URL = (process.env.EVAL_BASE_URL || "http://localhost:3000").replace(/\/$/, "");
-const limitArg = process.argv.find((a) => a.startsWith("--limit="));
-const LIMIT = limitArg ? Number(limitArg.split("=")[1]) : 40;
 const delayArg = process.argv.find((a) => a.startsWith("--delay="));
 const DELAY_MS = delayArg ? Number(delayArg.split("=")[1]) : 500;
 const runsArg = process.argv.find((a) => a.startsWith("--runs="));
@@ -228,7 +226,15 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
 async function main() {
   const intentsPath = path.join(process.cwd(), "data", "intents.json");
   const allIntents = JSON.parse(fs.readFileSync(intentsPath, "utf8")) as IntentRow[];
-  const selected = allIntents.slice(0, LIMIT);
+  const intentIds = new Set(allIntents.map((intent) => intent.id));
+  if (allIntents.length !== 40 || intentIds.size !== 40) {
+    throw new Error(
+      `Expected exactly 40 distinct dataset intents, found ${allIntents.length} rows and ${intentIds.size} distinct IDs.`
+    );
+  }
+  // The submission eval always exercises the complete supplied dataset. Do not
+  // silently sample or cap this list: city-specific constraints are intentional.
+  const selected = allIntents;
 
   console.log(`Running ${selected.length} intents × ${RUNS} run(s) against ${BASE_URL}...`);
   const allRuns: Array<{ runIndex: number; results: EvalResult[] }> = [];

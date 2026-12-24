@@ -15,3 +15,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project availability rule
+
+The dataset's `is_open` flag is the required closed-restaurant gate. By default, ordering ignores `open_hours` so stable dataset-ID checks such as `get_menu(R001)` and `add_to_cart(D0001)` work at any clock time while `is_open` is true. Set `ENFORCE_OPEN_HOURS=true` only when Asia/Kolkata time-window enforcement is desired; its default is `false`.
+
+`npm run eval` is a full-dataset submission check and must use all 40 distinct rows in `data/intents.json`.

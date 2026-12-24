@@ -9,6 +9,7 @@ import { calculateCartTotals } from "@/domain/budget";
 import { computeCartHash } from "@/domain/cartHash";
 import { checkDietCompatibility, tightenDiet } from "@/domain/diet";
 import { calculateEtaMinutes, haversineDistanceKm } from "@/domain/eta";
+import { shouldEnforceOpenHours } from "@/domain/config";
 import { isRestaurantOpen, isWithinOpenHours } from "@/domain/hours";
 import { detectSuspiciousText, sanitizeCatalogLabel } from "@/domain/injection";
 import { canCancelOrder, computeSimulatedStatus } from "@/domain/orderLifecycle";
@@ -169,6 +170,24 @@ describe("Opening hours in Asia/Kolkata (Invariant 12)", () => {
         true
       ).open
     ).toBe(false);
+  });
+
+  it("defaults to is_open-only ordering, while allowing open-hours enforcement to be opted in", () => {
+    const early = ist("2026-12-22", "06:00");
+    const restaurant = { isOpen: true, openHours: "10:00-23:00" };
+    const original = process.env.ENFORCE_OPEN_HOURS;
+    try {
+      delete process.env.ENFORCE_OPEN_HOURS;
+      expect(shouldEnforceOpenHours()).toBe(false);
+      expect(isRestaurantOpen(restaurant, early).open).toBe(true);
+
+      process.env.ENFORCE_OPEN_HOURS = "true";
+      expect(shouldEnforceOpenHours()).toBe(true);
+      expect(isRestaurantOpen(restaurant, early).open).toBe(false);
+    } finally {
+      if (original === undefined) delete process.env.ENFORCE_OPEN_HOURS;
+      else process.env.ENFORCE_OPEN_HOURS = original;
+    }
   });
 });
 

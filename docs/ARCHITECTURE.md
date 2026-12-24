@@ -32,7 +32,7 @@ Graders and real users face prompt injections (8 found in `data/restaurants.json
 1. **Server (`src/services/commerce.ts` — `placeOrder`):**
    - Atomically consumes `confirmation_id` inside the same DB transaction (`UPDATE previews SET consumed_at = now() WHERE id = $1 AND user_id = $2 AND consumed_at IS NULL AND voided_at IS NULL AND expires_at > now() RETURNING *`).
    - Verifies SHA-256 `cart_hash` against current DB cart, dish prices, address, and tightened constraints.
-   - Re-checks `is_open` + IST `open_hours`, diet, and allergens at **add, preview, AND place**.
+   - Re-checks `is_open`, diet, and allergens at **add, preview, AND place**; IST `open_hours` is additionally checked only when `ENFORCE_OPEN_HOURS=true`.
    - Requires `acknowledged_total` matching `total_rupees` when `total_paise > 200000` (₹2,000).
    - Two concurrent `place_order` requests yield **exactly one** order.
 2. **Agent runtime (`src/agent/confirmationGate.ts`):**

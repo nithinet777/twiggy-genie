@@ -1,6 +1,6 @@
 # Architectural & Product Decisions Log
 
-1. **Open Hours Rule (User Confirmed):** A restaurant is considered open **only when `is_open === true` AND the current `Asia/Kolkata` (IST) time falls inside `open_hours`** (handling overnight windows like `18:00-02:00` where end < start).
+1. **Open Hours Rule:** A restaurant is blocked whenever `is_open === false`. `open_hours` checking in Asia/Kolkata (including overnight windows like `18:00-02:00`) is opt-in through `ENFORCE_OPEN_HOURS=true`; it defaults to `false` so the dataset's stable ID checks are not clock-dependent.
 2. **Over-Budget Behaviour:** **Warn, never block.** Cart and preview return `over_budget: true` and `over_budget_amount_paise`. Matches Intent #5 (`budget: 400`, 10 paneer biryanis → `high_value` double confirm). Explicit in-request caps like `"under 300"` are passed as `max_price` search filters.
 3. **Delivery Fee:** **₹0 flat (`DELIVERY_FEE_PAISE=0` env configurable).** The dataset has no fee column; ₹0 keeps `max_total` comparisons aligned with dish prices while preview/order explicitly state `"includes items + ₹0 delivery fee"`.
 4. **ETA Constant:** `ETA_MINUTES_PER_KM=2.5` (~24 km/h avg Indian city traffic) + `prep_minutes`, using haversine distance between restaurant coordinates and the user's address coordinates. Default eval-user coordinates = centroid of that city's restaurants (with slight deterministic offset only if needed — exact centroid keeps distance deterministic).

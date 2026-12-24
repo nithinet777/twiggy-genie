@@ -68,6 +68,32 @@ describe("Services & Postgres integration (Phases 1 & 2)", () => {
     expect(serialized).not.toContain("description");
   });
 
+  it("preserves dataset IDs: R001 menu and D0001 ordering work with is_open-only default", async () => {
+    const user = await createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const original = process.env.ENFORCE_OPEN_HOURS;
+    try {
+      process.env.ENFORCE_OPEN_HOURS = "false";
+      const menu = await getMenu(user.userId, "R001", { now: CLOSED_EARLY_IST });
+      expect(menu.restaurant.restaurant_id).toBe("R001");
+      expect(menu.restaurant.is_open_now).toBe(true);
+      expect(menu.dishes.some((dish) => dish.dish_id === "D0001")).toBe(true);
+
+      const cart = await addToCart(user.userId, {
+        dishId: "D0001",
+        quantity: 1,
+        now: CLOSED_EARLY_IST,
+      });
+      expect(cart.items).toHaveLength(1);
+      expect(cart.items[0]?.dish_id).toBe("D0001");
+    } finally {
+      process.env.ENFORCE_OPEN_HOURS = original ?? "true";
+    }
+  });
+
   it("isolates User A from User B across tokens, carts, previews, and orders", async () => {
     const userA = await createEvalUserAndToken({
       diet: "nonveg",
@@ -159,7 +185,7 @@ describe("Services & Postgres integration (Phases 1 & 2)", () => {
       addToCart(user.userId, { dishId: closedDish.id, quantity: 1, now: OPEN_DAY_IST })
     ).rejects.toMatchObject({ code: "RESTAURANT_CLOSED" });
 
-    // Outside IST open hours -> blocked
+    // With ENFORCE_OPEN_HOURS=true for this suite, outside IST open hours -> blocked
     const safeDish = (
       await db
         .select()

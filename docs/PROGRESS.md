@@ -6,7 +6,7 @@ Updated continuously after every stage so any new conversation can resume cleanl
 - **Repo:** `https://github.com/nithinet777/twiggy-genie` (`main`)
 - **Local path:** `C:\Users\nithi\Desktop\twiggy-genie`
 - **Live URL:** _Not yet deployed (blocked on user connecting Neon + Vercel)_
-- **Last local verification:** 2026-12-23 — `npm ci`, typecheck, lint, 35 Vitest tests, production build, and database seed passed. The local MCP client cannot connect to the dev server from this execution environment (loopback `ETIMEDOUT`), so MCP E2E and model-backed evals are explicitly unverified.
+- **Last local verification:** 2026-12-23 — `npm ci`, typecheck, lint, 37 Vitest tests, production build, and database seed passed. Ordering now blocks by dataset `is_open` by default; optional Asia/Kolkata `open_hours` enforcement is enabled with `ENFORCE_OPEN_HOURS=true`. The local MCP client cannot connect to the dev server from this execution environment (loopback `ETIMEDOUT`), so MCP E2E and model-backed evals are explicitly unverified.
 
 ## Done
 - [x] **Phase 0:** Dataset & specification audit (`docs/SPEC.md`), `.gitignore`, committed & pushed (`0a063dc`).
