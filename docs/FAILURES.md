@@ -29,7 +29,16 @@ Fixes applied during earlier runs:
 - `npm run db:seed`: passed (120 restaurants, 3,000 dishes, 8 suspicious descriptions flagged).
 - `npm run typecheck`: passed.
 - `npm run lint`: passed.
-- `npm test`: passed (43 tests).
-- `npm run build`: passed.
-- `npm run eval`: passed (40/40).
+- `npm test`: passed (46 tests after adding confirmation and grader cases).
+- `npm run build`: passed in the previous verification; the latest server-only changes were typechecked and exercised through the running app.
+- `npm run eval`: passed locally (40/40 plus both multi-turn quality checks).
 - `npm run mcp:e2e -- http://localhost:3000`: passed (18/18).
+
+## 2026-12-24 — live deployment baseline and focused conversations
+
+- Production `/api/health` reports PostgreSQL with 120 restaurants and 3,000 dishes.
+- Before the latest agent/eval refinements, the live URL passed the 40-row dataset eval (40/40) and MCP E2E suite (18/18). The eval reported `modelUsed: none (deterministic)`, so it is not a measure of open-ended model quality.
+- The updated local eval still runs all 40 distinct dataset rows, then checks:
+  - A confirmed order whose quantity is changed in a later turn; it verifies `view_cart`, `add_to_cart`, a fresh preview, no premature order, and one final order with quantity two.
+  - A high-value order that remains unplaced after one yes, rejects a wrong spoken total, and places exactly once after the exact total is confirmed.
+- The expanded local eval passed 40/40 plus both focused checks. The expanded version still needs to be run against the deployment after it is updated.

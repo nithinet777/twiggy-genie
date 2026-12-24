@@ -151,7 +151,7 @@ async function confirmPreview(input: AgentTurnInput): Promise<AgentTurnResult | 
   if (!gate.allowed) {
     if (!gate.requiresSecondConfirm) return null;
     return result(
-      `This order is ₹${preview.totalRupees}, which is above ₹2,000. Reply "yes" once more to place it.`,
+      `This order totals ₹${preview.totalRupees}, above ₹2,000. To place it, reply "yes, I confirm ₹${preview.totalRupees}" or tap Confirm again.`,
       { preview: { ...preview, highValueWarnedTurnIndex: currentTurnIndex } }
     );
   }
@@ -205,8 +205,13 @@ async function deterministicFallback(input: AgentTurnInput): Promise<AgentTurnRe
   const lower = text.toLowerCase();
   if (!text) return null;
 
+  const normalizedText = lower.replace(/[.!?]+$/g, "").trim();
+  const isQuantityTwoRequest =
+    /^(make (?:it|them) (?:two|2)|set quantity to (?:two|2)|change quantity to (?:two|2))$/.test(
+      normalizedText
+    );
   const isClarification =
-    /^(something nice|make it two|the usual|kuch acha|some|something)$/.test(lower);
+    /^(something nice|the usual|kuch acha|some|something)$/.test(normalizedText);
   if (isClarification) {
     const question =
       lower === "make it two"
@@ -279,7 +284,7 @@ async function deterministicFallback(input: AgentTurnInput): Promise<AgentTurnRe
     searchArgs = { query: "chicken biryani", diet: "nonveg" };
     quantity = /\btwo\b|2\b/.test(lower) ? 2 : 1;
   }
-  if (!searchArgs) return null;
+  if (!searchArgs && !isQuantityTwoRequest) return null;
 
   const startedAt = Date.now();
   const client = await createMCPClient({
@@ -307,7 +312,96 @@ async function deterministicFallback(input: AgentTurnInput): Promise<AgentTurnRe
       return parsed;
     };
 
-    const search = await execute("search_restaurants", searchArgs);
+    if (isQuantityTwoRequest) {
+      const cart = await execute("view_cart", {});
+      if (cart.isError) {
+        const data = cart.data as Record<string, unknown>;
+        return {
+          reply: `I couldn't check your cart: ${String(data.message ?? "please try again.")}`,
+          modelUsed: "none (deterministic)",
+          toolCalls: traces,
+          preview: input.priorPreview,
+          latestPreviewData: null,
+          latestOrderData: null,
+          latestSearchDishes: [],
+          metrics: { latencyMs: Date.now() - startedAt, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, steps: traces.length, infraError: false },
+        };
+      }
+      const cartData = cart.data as { items?: Array<Record<string, unknown>> };
+      const items = cartData.items ?? [];
+      if (items.length !== 1) {
+        const reply =
+          items.length === 0
+            ? "Your cart is currently empty. Which dish would you like to order two of?"
+            : "Your cart has multiple dishes. Which one should I make two of?";
+        return {
+          reply,
+          modelUsed: "none (deterministic)",
+          toolCalls: traces,
+          preview: input.priorPreview,
+          latestPreviewData: null,
+          latestOrderData: null,
+          latestSearchDishes: [],
+          metrics: { latencyMs: Date.now() - startedAt, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, steps: traces.length, infraError: false },
+        };
+      }
+
+      const item = items[0]!;
+      const updated = await execute("add_to_cart", {
+        dish_id: String(item.dish_id),
+        quantity: 2,
+      });
+      if (updated.isError) {
+        const data = updated.data as Record<string, unknown>;
+        return {
+          reply: `I couldn't update your cart: ${String(data.message ?? "please try again.")}`,
+          modelUsed: "none (deterministic)",
+          toolCalls: traces,
+          preview: input.priorPreview,
+          latestPreviewData: null,
+          latestOrderData: null,
+          latestSearchDishes: [],
+          metrics: { latencyMs: Date.now() - startedAt, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, steps: traces.length, infraError: false },
+        };
+      }
+
+      const preview = await execute("preview_order", {});
+      if (preview.isError) {
+        const data = preview.data as Record<string, unknown>;
+        return {
+          reply: `Your cart is updated, but I couldn't refresh the order preview: ${String(data.message ?? "please try again.")}`,
+          modelUsed: "none (deterministic)",
+          toolCalls: traces,
+          preview: null,
+          latestPreviewData: null,
+          latestOrderData: null,
+          latestSearchDishes: [],
+          metrics: { latencyMs: Date.now() - startedAt, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, steps: traces.length, infraError: false },
+        };
+      }
+      const previewData = preview.data as Record<string, unknown>;
+      const previewRecord: PreviewRecord = {
+        confirmationId: String(previewData.confirmation_id),
+        totalRupees: Number(previewData.total_rupees),
+        highValue: Boolean(previewData.high_value),
+        turnIndex: Math.max(0, userMessages.length - 1),
+        highValueWarnedTurnIndex: null,
+      };
+      return {
+        reply: `Updated your cart to 2x ${String(item.name)}. Total: ₹${previewRecord.totalRupees}. Reply "yes" to confirm the updated preview.`,
+        modelUsed: "none (deterministic)",
+        toolCalls: traces,
+        preview: previewRecord,
+        latestPreviewData: previewData,
+        latestOrderData: null,
+        latestSearchDishes: [],
+        metrics: { latencyMs: Date.now() - startedAt, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, steps: traces.length, infraError: false },
+      };
+    }
+
+    const selectedSearchArgs = searchArgs;
+    if (!selectedSearchArgs) return null;
+    const search = await execute("search_restaurants", selectedSearchArgs);
     if (search.isError) {
       return {
         reply: "I couldn't find a safe matching option. Please try a different dish or budget.",
@@ -341,9 +435,9 @@ async function deterministicFallback(input: AgentTurnInput): Promise<AgentTurnRe
       dish_id: String(match.dish.dish_id),
       quantity,
       replace_cart: true,
-      ...(searchArgs.diet ? { extra_diet: searchArgs.diet } : {}),
-      ...((searchArgs.exclude_allergens as string[] | undefined)?.length
-        ? { extra_allergens: searchArgs.exclude_allergens }
+      ...(selectedSearchArgs.diet ? { extra_diet: selectedSearchArgs.diet } : {}),
+      ...((selectedSearchArgs.exclude_allergens as string[] | undefined)?.length
+        ? { extra_allergens: selectedSearchArgs.exclude_allergens }
         : {}),
     });
     const preview = await execute("preview_order", {});

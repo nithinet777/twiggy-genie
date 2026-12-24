@@ -22,6 +22,10 @@ npm run dev
 
 Demo account on the sign-in screen: click **"Try demo account"** (`demo@twiggy-genie.local`, Bengaluru, Vegetarian, No Peanuts, ₹400 budget).
 
+## Live Deployment
+
+Production: [https://twiggy-genie-mu-kohl.vercel.app](https://twiggy-genie-mu-kohl.vercel.app). Its `/api/health` endpoint reports PostgreSQL and the seeded 120 restaurants / 3,000 dishes.
+
 ## Restaurant availability
 
 Ordering is blocked whenever the dataset's `is_open` value is `false`. This is the default and preserves the dataset contract even when automated checks run outside a restaurant's nominal service window. To additionally enforce `open_hours` in Asia/Kolkata (including overnight ranges), set `ENFORCE_OPEN_HOURS=true`; it defaults to `false` in `.env.example`.
@@ -35,7 +39,7 @@ The seed preserves dataset IDs verbatim: `get_menu` accepts `R001` and `add_to_c
 - `npm run build` — Production Next.js build
 - `npm run db:seed` — Idempotent seed (120 restaurants, 3,000 dishes, flags 8 injected descriptions)
 - `npm run mcp:e2e -- <baseUrl>` — Full MCP order lifecycle + 15 adversarial tasks
-- `npm run eval` — Runs all 40 intents deterministically against `/api/chat` and DB state
+- `npm run eval` — Runs all 40 dataset intents plus multi-turn cart-edit and high-value exact-total checks against `/api/chat` and DB state. Set `EVAL_BASE_URL` to target another deployment.
 
 ## Connecting MCP Clients
 
@@ -96,5 +100,5 @@ npx @modelcontextprotocol/inspector \
 
 ## Known Limits
 - `intents.json` has 40 entries built from 13 unique templates; some city/cuisine combos have 0 matches in the seed dataset (e.g. 0 Biryani in Pune/Delhi, 0 soy-free Chinese anywhere).
+- The 40 supplied intents exercise deterministic fallback paths and do not represent a comprehensive evaluation of open-ended model behavior. The eval adds focused multi-turn checks, but broader model-quality testing remains useful.
 - In-memory rate limiter is single-instance (suitable for hackathon traffic; move to Redis at scale).
-- External Neon Postgres + Vercel production URL must be connected with `DATABASE_URL` and `GOOGLE_GENERATIVE_AI_API_KEY` env vars.

@@ -42,6 +42,7 @@ const EXPLICIT_YES_RE =
 
 const HIGH_VALUE_YES_RE =
   /\b(yes|confirm|confirmed|haan|han|pakka|approve|approved|acknowledge|go ahead|place)\b/i;
+const RUPEE_AMOUNT_RE = /(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/gi;
 
 /**
  * Checks whether the user's message alone constitutes an explicit yes to a
@@ -59,6 +60,13 @@ export function isExplicitConfirmationMessage(text: string): boolean {
     return true;
   }
   return false;
+}
+
+function acknowledgesExactTotal(text: string, expectedTotal: number): boolean {
+  const matches = Array.from(text.matchAll(RUPEE_AMOUNT_RE));
+  if (matches.length !== 1) return false;
+  const amount = Number(matches[0]?.[1]?.replace(/,/g, ""));
+  return Number.isFinite(amount) && Math.abs(amount - expectedTotal) <= 0.001;
 }
 
 export function evaluatePlaceOrderGate(
@@ -137,12 +145,28 @@ export function evaluatePlaceOrderGate(
       };
     }
 
-    if (ack === undefined || Math.abs(ack - expectedTotal) > 0.001) {
+    if (
+      ack === undefined ||
+      !Number.isFinite(ack) ||
+      Math.abs(ack - expectedTotal) > 0.001
+    ) {
       return {
         allowed: false,
         requiresSecondConfirm: true,
         reason: "ACKNOWLEDGED_TOTAL_MISMATCH",
         how_to_fix: `Pass acknowledged_total=${expectedTotal} matching the exact previewed total after the user confirms it.`,
+      };
+    }
+
+    if (
+      !state.explicitUiConfirm &&
+      !acknowledgesExactTotal(state.currentUserMessage, expectedTotal)
+    ) {
+      return {
+        allowed: false,
+        requiresSecondConfirm: true,
+        reason: "EXACT_TOTAL_ACK_REQUIRED",
+        how_to_fix: `Ask the user to explicitly confirm the exact total ₹${expectedTotal}.`,
       };
     }
   }

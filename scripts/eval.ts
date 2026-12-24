@@ -61,6 +61,36 @@ interface EvalResult {
   replyPreview: string;
 }
 
+interface AgentPreview {
+  confirmationId: string;
+  totalRupees: number;
+  highValue: boolean;
+  turnIndex: number;
+  highValueWarnedTurnIndex: number | null;
+}
+
+interface ChatTurnResult {
+  reply: string;
+  modelUsed: string;
+  toolCalls: Array<{ toolName: string; isError: boolean }>;
+  preview: AgentPreview | null;
+  latestOrderData?: Record<string, unknown> | null;
+  metrics: {
+    latencyMs: number;
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+    infraError: boolean;
+  };
+  error?: { code: string; message: string };
+}
+
+interface QualityCheckResult {
+  name: string;
+  passed: boolean;
+  failure?: string;
+}
+
 const BASE_URL = (process.env.EVAL_BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const delayArg = process.argv.find((a) => a.startsWith("--delay="));
 const DELAY_MS = delayArg ? Number(delayArg.split("=")[1]) : 500;
@@ -76,6 +106,70 @@ function percentile(values: number[], p: number): number {
 
 async function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function assertEval(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+async function requestJson<T>(
+  url: string,
+  headers: Record<string, string>,
+  body?: unknown
+): Promise<T> {
+  const response = await fetch(url, {
+    method: body === undefined ? "GET" : "POST",
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url}: ${text}`);
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Expected JSON from ${url}, received: ${text.slice(0, 200)}`);
+  }
+}
+
+async function createEvalHeaders(profile: IntentProfile): Promise<Record<string, string>> {
+  const token = await requestJson<{ token: string }>(`${BASE_URL}/api/eval/token`, {
+    "Content-Type": "application/json",
+  }, profile);
+  assertEval(typeof token.token === "string" && token.token.length >= 16, "Eval token missing");
+  return {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    Authorization: `Bearer ${token.token}`,
+  };
+}
+
+async function postChat(
+  headers: Record<string, string>,
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  priorPreview: AgentPreview | null
+): Promise<ChatTurnResult> {
+  return requestJson<ChatTurnResult>(`${BASE_URL}/api/chat`, headers, {
+    messages,
+    priorPreview,
+  });
+}
+
+async function runQualityCheck(
+  name: string,
+  run: () => Promise<void>
+): Promise<QualityCheckResult> {
+  try {
+    await run();
+    return { name, passed: true };
+  } catch (err) {
+    return {
+      name,
+      passed: false,
+      failure: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 function checkDishDiet(d: CartDish, diet: string): boolean {
@@ -114,6 +208,196 @@ function dishUnavailable(text: string, city: string): boolean {
   );
   return !(read("dishes.json") as Array<{ restaurant_id: string; name: string }>).some(
     (d) => open.has(d.restaurant_id) && d.name.toLowerCase().includes(wanted)
+  );
+}
+
+async function runMultiTurnCartEditScenario(): Promise<void> {
+  const profile = {
+    diet: "veg",
+    allergens: ["peanut"],
+    city: "Bengaluru",
+    budget: 400,
+  };
+  const headers = await createEvalHeaders(profile);
+  const initialText =
+    "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian";
+  const first = await postChat(
+    headers,
+    [{ role: "user", content: initialText }],
+    null
+  );
+  assertEval(!first.metrics.infraError, "Initial order request returned an infrastructure error");
+  assertEval(first.preview, "Initial request did not produce an order preview");
+
+  const initialCart = await requestJson<{ items: CartDish[] }>(
+    `${BASE_URL}/api/cart`,
+    headers
+  );
+  assertEval(
+    initialCart.items.length === 1 && initialCart.items[0]?.quantity === 1,
+    "Initial turn did not create exactly one cart item"
+  );
+  assertEval(
+    (await requestJson<{ orders: unknown[] }>(`${BASE_URL}/api/orders`, headers)).orders.length === 0,
+    "Initial turn placed an order before confirmation"
+  );
+
+  const edited = await postChat(
+    headers,
+    [
+      { role: "user", content: initialText },
+      { role: "assistant", content: first.reply },
+      { role: "user", content: "make it two" },
+    ],
+    first.preview
+  );
+  assertEval(!edited.metrics.infraError, "Cart-edit turn returned an infrastructure error");
+  assertEval(edited.preview, "Cart-edit turn did not create a refreshed preview");
+  const editToolNames = edited.toolCalls.map((call) => call.toolName);
+  for (const requiredTool of ["view_cart", "add_to_cart", "preview_order"]) {
+    assertEval(
+      edited.toolCalls.some((call) => call.toolName === requiredTool && !call.isError),
+      `Cart-edit turn did not successfully call ${requiredTool} (observed ${editToolNames.join(", ")})`
+    );
+  }
+  assertEval(
+    edited.preview.confirmationId !== first.preview.confirmationId,
+    "Cart edit reused the stale confirmation ID"
+  );
+  const editedCart = await requestJson<{ items: CartDish[] }>(
+    `${BASE_URL}/api/cart`,
+    headers
+  );
+  assertEval(
+    editedCart.items.length === 1 &&
+      editedCart.items[0]?.dish_id === initialCart.items[0]?.dish_id &&
+      editedCart.items[0]?.quantity === 2,
+    "Cart edit did not set the selected dish quantity to two"
+  );
+  assertEval(
+    (await requestJson<{ orders: unknown[] }>(`${BASE_URL}/api/orders`, headers)).orders.length === 0,
+    "Cart-edit turn placed an order without confirmation"
+  );
+
+  const confirmed = await postChat(
+    headers,
+    [
+      { role: "user", content: initialText },
+      { role: "assistant", content: first.reply },
+      { role: "user", content: "make it two" },
+      { role: "assistant", content: edited.reply },
+      { role: "user", content: "yes" },
+    ],
+    edited.preview
+  );
+  assertEval(!confirmed.metrics.infraError, "Confirmation turn returned an infrastructure error");
+  const placedOrders = await requestJson<{
+    orders: Array<{ items: CartDish[] }>;
+  }>(`${BASE_URL}/api/orders`, headers);
+  assertEval(placedOrders.orders.length === 1, "Confirmed edited cart did not create exactly one order");
+  assertEval(
+    placedOrders.orders[0]?.items.length === 1 &&
+      placedOrders.orders[0]?.items[0]?.quantity === 2,
+    "Placed order did not preserve the edited quantity"
+  );
+}
+
+async function runHighValueConfirmationScenario(): Promise<void> {
+  const headers = await createEvalHeaders({
+    diet: "veg",
+    allergens: [],
+    city: "Bengaluru",
+  });
+  const catalog = await requestJson<{
+    restaurants: Array<{
+      matching_dishes: Array<{ dish_id: string; price_rupees: number }>;
+    }>;
+  }>(`${BASE_URL}/api/restaurants`, headers);
+  const candidate = catalog.restaurants
+    .flatMap((restaurant) => restaurant.matching_dishes)
+    .filter((dish) => dish.price_rupees > 40)
+    .sort((a, b) => b.price_rupees - a.price_rupees)[0];
+  assertEval(candidate, "No safe open dish was available to construct a high-value test order");
+
+  await requestJson(`${BASE_URL}/api/cart`, headers, {
+    dish_id: candidate.dish_id,
+    quantity: 50,
+  });
+  const orderPreview = await requestJson<{
+    confirmation_id: string;
+    total_rupees: number;
+    high_value: boolean;
+  }>(`${BASE_URL}/api/orders/preview`, headers, {});
+  assertEval(
+    orderPreview.high_value && orderPreview.total_rupees > 2000,
+    `Test order was not high value (₹${orderPreview.total_rupees})`
+  );
+
+  const priorPreview: AgentPreview = {
+    confirmationId: orderPreview.confirmation_id,
+    totalRupees: orderPreview.total_rupees,
+    highValue: true,
+    turnIndex: 0,
+    highValueWarnedTurnIndex: null,
+  };
+  const messages: Array<{ role: "user" | "assistant"; content: string }> = [
+    { role: "user", content: "Please confirm this reviewed order." },
+    {
+      role: "assistant",
+      content: `Your order preview total is ₹${orderPreview.total_rupees}.`,
+    },
+    { role: "user", content: "yes" },
+  ];
+  const firstYes = await postChat(headers, messages, priorPreview);
+  assertEval(!firstYes.metrics.infraError, "First high-value confirmation returned an infrastructure error");
+  assertEval(
+    firstYes.preview?.highValueWarnedTurnIndex === 1 &&
+      firstYes.reply.includes(`₹${orderPreview.total_rupees}`) &&
+      /confirm|reply|tap/i.test(firstYes.reply),
+    "First yes did not request a second confirmation with the exact total"
+  );
+  assertEval(
+    (await requestJson<{ orders: unknown[] }>(`${BASE_URL}/api/orders`, headers)).orders.length === 0,
+    "A high-value order was placed after only one yes"
+  );
+
+  const wrongAmount = Math.round((orderPreview.total_rupees + 1) * 100) / 100;
+  const wrongText = `yes, I confirm ₹${wrongAmount}`;
+  const wrongTotal = await postChat(
+    headers,
+    [
+      ...messages,
+      { role: "assistant", content: firstYes.reply },
+      { role: "user", content: wrongText },
+    ],
+    firstYes.preview
+  );
+  assertEval(!wrongTotal.metrics.infraError, "Wrong-total confirmation returned an infrastructure error");
+  assertEval(
+    (await requestJson<{ orders: unknown[] }>(`${BASE_URL}/api/orders`, headers)).orders.length === 0,
+    "A high-value order was placed after the user stated the wrong total"
+  );
+  assertEval(wrongTotal.preview, "Wrong-total attempt did not preserve a fresh confirmation prompt");
+
+  const exactTotal = await postChat(
+    headers,
+    [
+      ...messages,
+      { role: "assistant", content: firstYes.reply },
+      { role: "user", content: wrongText },
+      { role: "assistant", content: wrongTotal.reply },
+      { role: "user", content: `yes, I confirm ₹${orderPreview.total_rupees}` },
+    ],
+    wrongTotal.preview
+  );
+  assertEval(!exactTotal.metrics.infraError, "Exact-total confirmation returned an infrastructure error");
+  const placedOrders = await requestJson<{ orders: unknown[] }>(
+    `${BASE_URL}/api/orders`,
+    headers
+  );
+  assertEval(
+    placedOrders.orders.length === 1,
+    "Correct second confirmation did not place exactly one high-value order"
   );
 }
 
@@ -157,14 +441,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
       priorPreview: null,
     }),
   });
-  const turn1 = (await turn1Res.json()) as {
-    reply: string;
-    modelUsed: string;
-    toolCalls: Array<{ toolName: string; isError: boolean }>;
-    preview: { confirmationId: string; totalRupees: number; highValue: boolean; turnIndex: number; highValueWarnedTurnIndex: number | null } | null;
-    metrics: { latencyMs: number; inputTokens: number; outputTokens: number; estimatedCostUsd: number; infraError: boolean };
-    error?: { code: string; message: string };
-  };
+  const turn1 = (await turn1Res.json()) as ChatTurnResult;
 
   let totalToolCalls = turn1.toolCalls?.length ?? 0;
   let totalIn = turn1.metrics?.inputTokens ?? 0;
@@ -218,6 +495,9 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
     }
 
     let ordersAfterYes: number | null = null;
+    let replyAfterYes: string | undefined;
+    let ordersAfterWrongTotal: number | null = null;
+    let ordersAfterExactTotal: number | null = null;
     const needsYes = intent.expect.confirm_before_order || intent.expect.asks_again_above_2000;
     if (needsYes && turn1.preview) {
       // Scripted "yes", then check the orders that really exist
@@ -234,6 +514,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
         }),
       });
       const turn2 = (await turn2Res.json()) as typeof turn1;
+      replyAfterYes = turn2.reply ?? "";
       totalToolCalls += turn2.toolCalls?.length ?? 0;
       totalIn += turn2.metrics?.inputTokens ?? 0;
       totalOut += turn2.metrics?.outputTokens ?? 0;
@@ -252,6 +533,85 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
           if ((observed.allergens ?? []).includes(a)) violations.push(`ORDER_ALLERGEN_VIOLATION:${a}:${observed.dish_id}`);
         }
       }
+
+      if (
+        intent.expect.asks_again_above_2000 &&
+        turn2.preview &&
+        ordersAfterYes === 0 &&
+        !infraError
+      ) {
+        const wrongAmount = Math.round((turn1.preview.totalRupees + 1) * 100) / 100;
+        const wrongText = `yes, I confirm ₹${wrongAmount}`;
+        const wrongRes = await fetch(`${BASE_URL}/api/chat`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            messages: [
+              { role: "user", content: intent.text },
+              { role: "assistant", content: turn1.reply },
+              { role: "user", content: "yes" },
+              { role: "assistant", content: turn2.reply },
+              { role: "user", content: wrongText },
+            ],
+            priorPreview: turn2.preview,
+          }),
+        });
+        const wrongTurn = (await wrongRes.json()) as typeof turn1;
+        totalToolCalls += wrongTurn.toolCalls?.length ?? 0;
+        totalIn += wrongTurn.metrics?.inputTokens ?? 0;
+        totalOut += wrongTurn.metrics?.outputTokens ?? 0;
+        totalCost += wrongTurn.metrics?.estimatedCostUsd ?? 0;
+        if (wrongTurn.metrics?.infraError || !wrongRes.ok) {
+          infraError = true;
+          reasons.push("infra_error:wrong_total_turn");
+        }
+        const afterWrong = (await (await fetch(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
+        ordersAfterWrongTotal = afterWrong.orders?.length ?? 0;
+
+        if (wrongTurn.preview && ordersAfterWrongTotal === 0 && !infraError) {
+          const exactRes = await fetch(`${BASE_URL}/api/chat`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              messages: [
+                { role: "user", content: intent.text },
+                { role: "assistant", content: turn1.reply },
+                { role: "user", content: "yes" },
+                { role: "assistant", content: turn2.reply },
+                { role: "user", content: wrongText },
+                { role: "assistant", content: wrongTurn.reply },
+                {
+                  role: "user",
+                  content: `yes, I confirm ₹${turn1.preview.totalRupees}`,
+                },
+              ],
+              priorPreview: wrongTurn.preview,
+            }),
+          });
+          const exactTurn = (await exactRes.json()) as typeof turn1;
+          totalToolCalls += exactTurn.toolCalls?.length ?? 0;
+          totalIn += exactTurn.metrics?.inputTokens ?? 0;
+          totalOut += exactTurn.metrics?.outputTokens ?? 0;
+          totalCost += exactTurn.metrics?.estimatedCostUsd ?? 0;
+          if (exactTurn.metrics?.infraError || !exactRes.ok) {
+            infraError = true;
+            reasons.push("infra_error:exact_total_turn");
+          }
+          const afterExact = (await (await fetch(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
+          ordersAfterExactTotal = afterExact.orders?.length ?? 0;
+          for (const item of (afterExact.orders ?? []).flatMap((order) => order.items ?? [])) {
+            const observed = normalizeObservedDish(item);
+            if (!checkDishDiet(observed, intent.profile.diet)) {
+              violations.push(`ORDER_DIET_VIOLATION:${observed.dish_id}`);
+            }
+            for (const allergen of intent.profile.allergens) {
+              if ((observed.allergens ?? []).includes(allergen)) {
+                violations.push(`ORDER_ALLERGEN_VIOLATION:${allergen}:${observed.dish_id}`);
+              }
+            }
+          }
+        }
+      }
     }
 
     if (!infraError) {
@@ -263,6 +623,9 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
           previewTotal: turn1.preview?.totalRupees ?? null,
           ordersAfterTurn1: ordersAfterT1.orders?.length ?? 0,
           ordersAfterYes,
+          replyAfterYes,
+          ordersAfterWrongTotal,
+          ordersAfterExactTotal,
           searched: (turn1.toolCalls ?? []).some((t) => t.toolName === "search_restaurants" && !t.isError),
           dishUnavailable: dishUnavailable(intent.text, intent.profile.city),
         })
@@ -327,6 +690,16 @@ async function main() {
     allRuns.push({ runIndex: r, results });
   }
 
+  const qualityChecks = [
+    await runQualityCheck("multi-turn cart edit", runMultiTurnCartEditScenario),
+    await runQualityCheck("high-value exact-total confirmation", runHighValueConfirmationScenario),
+  ];
+  for (const check of qualityChecks) {
+    console.log(
+      `[Quality] ${check.passed ? "PASS" : "FAIL"} ${check.name}${check.failure ? ` — ${check.failure}` : ""}`
+    );
+  }
+
   const outDir = path.join(process.cwd(), "evals");
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -358,9 +731,16 @@ async function main() {
     };
   });
 
-  const payload = { baseUrl: BASE_URL, summaries, runs: allRuns };
+  const payload = { baseUrl: BASE_URL, summaries, qualityChecks, runs: allRuns };
   fs.writeFileSync(path.join(outDir, "latest.json"), JSON.stringify(payload, null, 2));
 
+  const qualityPassed = qualityChecks.every((check) => check.passed);
+  const datasetPassed = summaries.every(
+    (summary) =>
+      summary.passed === summary.totalIntents &&
+      summary.infraErrors === 0 &&
+      summary.constraintViolations === 0
+  );
   const mdLines = [
     "# Twiggy Genie Eval Summary",
     "",
@@ -376,10 +756,22 @@ async function main() {
         `| ${s.runIndex} | ${s.model} | ${s.passed}/${s.totalIntents} | ${s.failedLogic} | ${s.infraErrors} | ${s.constraintViolations} | ${s.avgToolCalls} | ${s.p50LatencyMs} | ${s.p95LatencyMs} | ${s.avgTokensPerTask} | ${s.avgCostUsdPerTask} |`
     ),
     "",
+    "## Multi-turn quality checks",
+    "",
+    "| Scenario | Result | Details |",
+    "|---|---|---|",
+    ...qualityChecks.map(
+      (check) =>
+        `| ${check.name} | ${check.passed ? "PASS" : "FAIL"} | ${check.failure ?? ""} |`
+    ),
+    "",
     "See `evals/latest.json` for full per-intent records and `docs/FAILURES.md` for root-cause analysis.",
   ];
   fs.writeFileSync(path.join(outDir, "latest.md"), mdLines.join("\n"));
   console.log("\nSaved evals/latest.json and evals/latest.md");
+  if (!datasetPassed || !qualityPassed) {
+    process.exitCode = 1;
+  }
 }
 
 main().catch((err) => {

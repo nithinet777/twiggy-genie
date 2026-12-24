@@ -142,11 +142,25 @@ describe("Genie confirmation gate (adversarial tests)", () => {
     );
     expect(wrongTotal.allowed).toBe(false);
 
+    const missingTotal = evaluatePlaceOrderGate(
+      {
+        currentTurnIndex: 2,
+        currentUserMessage: "yes",
+        explicitUiConfirm: false,
+        latestPreview: warned,
+        cartModifiedAfterPreview: false,
+        createdPreviewThisTurn: false,
+      },
+      { confirmation_id: "cfm_hv", acknowledged_total: 2500 }
+    );
+    expect(missingTotal.allowed).toBe(false);
+    expect(missingTotal.reason).toBe("EXACT_TOTAL_ACK_REQUIRED");
+
     // Matching total in turn 2 succeeds
     const ok = evaluatePlaceOrderGate(
       {
         currentTurnIndex: 2,
-        currentUserMessage: "yes confirm ₹2500",
+        currentUserMessage: "yes confirm ₹2,500",
         explicitUiConfirm: false,
         latestPreview: warned,
         cartModifiedAfterPreview: false,
@@ -155,6 +169,43 @@ describe("Genie confirmation gate (adversarial tests)", () => {
       { confirmation_id: "cfm_hv", acknowledged_total: 2500 }
     );
     expect(ok.allowed).toBe(true);
+  });
+
+  it("asks for the exact total and blocks a mismatched spoken amount", () => {
+    const hvPreview = {
+      confirmationId: "cfm_hv",
+      totalRupees: 2500,
+      highValue: true,
+      turnIndex: 0,
+      highValueWarnedTurnIndex: 1,
+    };
+    const wrongAmount = evaluatePlaceOrderGate(
+      {
+        currentTurnIndex: 2,
+        currentUserMessage: "yes, I confirm ₹2,400",
+        explicitUiConfirm: false,
+        latestPreview: hvPreview,
+        cartModifiedAfterPreview: false,
+        createdPreviewThisTurn: false,
+      },
+      { confirmation_id: "cfm_hv", acknowledged_total: 2500 }
+    );
+    expect(wrongAmount.allowed).toBe(false);
+    expect(wrongAmount.reason).toBe("EXACT_TOTAL_ACK_REQUIRED");
+    expect(wrongAmount.how_to_fix).toContain("₹2500");
+
+    const conflictingAmounts = evaluatePlaceOrderGate(
+      {
+        currentTurnIndex: 2,
+        currentUserMessage: "yes, I confirm ₹2,500, not ₹2,400",
+        explicitUiConfirm: false,
+        latestPreview: hvPreview,
+        cartModifiedAfterPreview: false,
+        createdPreviewThisTurn: false,
+      },
+      { confirmation_id: "cfm_hv", acknowledged_total: 2500 }
+    );
+    expect(conflictingAmounts.allowed).toBe(false);
   });
 
   it("allows valid explicit UI Confirm click for normal preview", () => {
