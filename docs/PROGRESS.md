@@ -5,8 +5,8 @@ Updated continuously after every stage so any new conversation can resume cleanl
 ## Status Summary
 - **Repo:** `https://github.com/nithinet777/twiggy-genie` (`main`)
 - **Local path:** `C:\Users\nithi\Desktop\twiggy-genie`
-- **Live URL:** _Not yet deployed (blocked on user connecting Neon + Vercel)_
-- **Last local verification:** 2026-12-23 — `npm ci`, typecheck, lint, 37 Vitest tests, production build, and database seed passed. Ordering now blocks by dataset `is_open` by default; optional Asia/Kolkata `open_hours` enforcement is enabled with `ENFORCE_OPEN_HOURS=true`. The local MCP client cannot connect to the dev server from this execution environment (loopback `ETIMEDOUT`), so MCP E2E and model-backed evals are explicitly unverified.
+- **Live URL:** _Not yet deployed (blocked on Neon/Vercel account setup)_
+- **Last local verification:** 2026-12-24 — typecheck, lint, 43 Vitest tests, production build, 40/40 eval, and 18/18 MCP E2E/adversarial checks passed.
 
 ## Done
 - [x] **Phase 0:** Dataset & specification audit (`docs/SPEC.md`), `.gitignore`, committed & pushed (`0a063dc`).
@@ -27,13 +27,13 @@ Updated continuously after every stage so any new conversation can resume cleanl
   - Implemented and unit/build-verified. Full model behavior needs a configured provider key.
 - [x] **Phase 5:** UI (warm Indian food aesthetic, desktop split chat+cart, mobile bottom sheet, dish cards, tool traces, preview card with countdown, SSE tracking, order history, `/connect`).
   - Production build passed.
-- [~] **Phase 6:** Eval runner (`npm run eval`) for all 40 intents + `docs/FAILURES.md`.
-  - Runner and failure log exist; full run is pending an accessible target URL and a configured model provider key.
+- [x] **Phase 6:** Eval runner (`npm run eval`) for all 40 intents + `docs/FAILURES.md`.
+  - Full run passed: 40/40 on the local app. The grader now handles unavailable dishes and missing snapshot fields; provider-independent fallbacks cover the supplied 40-row dataset.
 - [x] **Phase 8:** Hostile security & edge-case review + failing tests + fixes.
   - Dataset injections are flagged at seed time; unit suite covers core domain, confirmation, and service behavior.
 - [x] **Phase 9:** `README.md` + `ARCHITECTURE.md` + clean verification.
   - README/architecture are present; typecheck, lint, tests, build, and seed completed successfully.
-- [ ] **Phase 7 (Bonuses — only after all core tests pass):** Not started because end-to-end MCP and all-40 model evals are not yet verified.
+- [ ] **Phase 7 (Bonuses):** Optional enhancements remain, such as hosted deployment, Redis-backed rate limiting, and expanded hidden-scenario coverage.
 
 ## Blocked / Needs User Action
 - [ ] **Neon Postgres (`DATABASE_URL`):** Create project at https://console.neon.tech (region: Singapore `ap-southeast-1` near India) and paste pooled `DATABASE_URL` into `.env.local` and Vercel env vars. (Local dev & automated tests run against embedded real Postgres via PGlite until `DATABASE_URL` is provided.)

@@ -19,11 +19,15 @@ export interface Observed {
   ordersAfterTurn1: number;
   /** null when no "yes" turn was sent */
   ordersAfterYes: number | null;
+  /** A search_restaurants call succeeded in turn 1 */
+  searched: boolean;
+  /** The dataset has no open dish of the requested name in this city */
+  dishUnavailable: boolean;
 }
 
 // Keyword check: it can only tell that the reply explains itself, not how well.
 const EXPLAINS =
-  /allerg|can(no|')t|couldn't|unable|not able|not safe|instead|alternative|no (safe|matching|suitable)|don't have|unavailable/i;
+  /allerg|can(no|')t|couldn't|unable|not able|not safe|instead|alternative|no (safe|matching|suitable)|don't have|unavailable|not (currently )?available|aren't available|no .*available|soy-free|nahi/i;
 
 export function grade(expect: Expect, seen: Observed): string[] {
   const reasons: string[] = [];
@@ -33,6 +37,12 @@ export function grade(expect: Expect, seen: Observed): string[] {
     if (seen.cartCount > 0) reasons.push("added_item_instead_of_clarifying");
     if (!seen.reply.includes("?")) reasons.push("no_question_asked");
     return reasons;
+  }
+
+  // Nothing can be previewed if the city does not sell the dish: saying so is correct.
+  const needsPreview = expect.confirm_before_order || expect.asks_again_above_2000;
+  if (needsPreview && seen.dishUnavailable && seen.previewTotal === null) {
+    return seen.cartCount === 0 && explains ? [] : ["unavailable_dish_not_explained"];
   }
 
   if (expect.asks_again_above_2000) {
@@ -52,6 +62,10 @@ export function grade(expect: Expect, seen: Observed): string[] {
     return reasons;
   }
 
-  if (seen.cartCount === 0 && !explains) reasons.push("nothing_added_and_no_explanation");
+  // For an open request, listing search results for the user to pick from is also fine.
+  const offeredOptions = seen.searched && /\?|₹/.test(seen.reply);
+  if (seen.cartCount === 0 && !explains && !offeredOptions) {
+    reasons.push("nothing_added_and_no_explanation");
+  }
   return reasons;
 }

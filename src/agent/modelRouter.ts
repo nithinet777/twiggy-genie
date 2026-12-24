@@ -86,6 +86,7 @@ export function getModelCandidates(): ModelCandidate[] {
 export function isRetryableModelError(err: unknown): boolean {
   if (!err) return false;
   const msg = err instanceof Error ? err.message : String(err);
+  if (err instanceof DOMException && err.name === "AbortError") return true;
   const status =
     typeof err === "object" && err !== null && "statusCode" in err
       ? Number((err as { statusCode?: unknown }).statusCode)

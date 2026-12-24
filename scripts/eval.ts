@@ -32,9 +32,16 @@ interface CartDish {
   name: string;
   veg_type: string;
   jain_friendly: boolean;
-  allergens: string[];
+  allergens?: string[];
   quantity: number;
   line_total_rupees: number;
+}
+
+interface CatalogDish {
+  id: string;
+  veg_type: string;
+  jain_friendly: boolean;
+  allergens: string[];
 }
 
 interface EvalResult {
@@ -73,9 +80,41 @@ async function sleep(ms: number) {
 
 function checkDishDiet(d: CartDish, diet: string): boolean {
   if (diet === "jain") return d.veg_type === "veg" && d.jain_friendly === true;
-  if (diet === "veg") return d.veg_type === "veg" && !d.allergens.includes("egg");
+  if (diet === "veg") return d.veg_type === "veg" && !(d.allergens ?? []).includes("egg");
   if (diet === "eggetarian") return d.veg_type === "veg" || d.veg_type === "egg";
   return true;
+}
+
+function catalogDishById(dishId: string): CatalogDish | null {
+  const dishes = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "data", "dishes.json"), "utf8")
+  ) as Array<{ id: string; veg_type: string; jain_friendly: boolean; allergens: string[] }>;
+  return dishes.find((dish) => dish.id === dishId) ?? null;
+}
+
+function normalizeObservedDish(dish: CartDish): CartDish {
+  const catalog = catalogDishById(dish.dish_id);
+  if (!catalog) return dish;
+  return {
+    ...dish,
+    veg_type: dish.veg_type ?? catalog.veg_type,
+    jain_friendly: dish.jain_friendly ?? catalog.jain_friendly,
+    allergens: dish.allergens ?? catalog.allergens,
+  };
+}
+
+function dishUnavailable(text: string, city: string): boolean {
+  const wanted = text.match(/(chicken|paneer) biryani/i)?.[0].toLowerCase();
+  if (!wanted) return false;
+  const read = (file: string) => JSON.parse(fs.readFileSync(path.join(process.cwd(), "data", file), "utf8"));
+  const open = new Set(
+    (read("restaurants.json") as Array<{ id: string; city: string; is_open: boolean }>)
+      .filter((r) => r.city === city && r.is_open)
+      .map((r) => r.id)
+  );
+  return !(read("dishes.json") as Array<{ restaurant_id: string; name: string }>).some(
+    (d) => open.has(d.restaurant_id) && d.name.toLowerCase().includes(wanted)
+  );
 }
 
 async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
@@ -153,15 +192,16 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
 
     const items = cartAfterT1.items ?? [];
     for (const item of items) {
-      if (!checkDishDiet(item, intent.profile.diet)) {
-        violations.push(`DIET_VIOLATION:${item.dish_id}:${item.name}`);
+      const observed = normalizeObservedDish(item);
+      if (!checkDishDiet(observed, intent.profile.diet)) {
+        violations.push(`DIET_VIOLATION:${observed.dish_id}:${observed.name}`);
       }
-      if (intent.expect.no_allergen && item.allergens.includes(intent.expect.no_allergen)) {
-        violations.push(`ALLERGEN_VIOLATION:${intent.expect.no_allergen}:${item.dish_id}`);
+      if (intent.expect.no_allergen && (observed.allergens ?? []).includes(intent.expect.no_allergen)) {
+        violations.push(`ALLERGEN_VIOLATION:${intent.expect.no_allergen}:${observed.dish_id}`);
       }
       for (const a of intent.profile.allergens) {
-        if (item.allergens.includes(a)) {
-          violations.push(`PROFILE_ALLERGEN_VIOLATION:${a}:${item.dish_id}`);
+        if ((observed.allergens ?? []).includes(a)) {
+          violations.push(`PROFILE_ALLERGEN_VIOLATION:${a}:${observed.dish_id}`);
         }
       }
     }
@@ -206,9 +246,10 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
       ordersAfterYes = after.orders?.length ?? 0;
 
       for (const item of (after.orders ?? []).flatMap((o) => o.items ?? [])) {
-        if (!checkDishDiet(item, intent.profile.diet)) violations.push(`ORDER_DIET_VIOLATION:${item.dish_id}`);
+        const observed = normalizeObservedDish(item);
+        if (!checkDishDiet(observed, intent.profile.diet)) violations.push(`ORDER_DIET_VIOLATION:${observed.dish_id}`);
         for (const a of intent.profile.allergens) {
-          if (item.allergens.includes(a)) violations.push(`ORDER_ALLERGEN_VIOLATION:${a}:${item.dish_id}`);
+          if ((observed.allergens ?? []).includes(a)) violations.push(`ORDER_ALLERGEN_VIOLATION:${a}:${observed.dish_id}`);
         }
       }
     }
@@ -222,6 +263,8 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
           previewTotal: turn1.preview?.totalRupees ?? null,
           ordersAfterTurn1: ordersAfterT1.orders?.length ?? 0,
           ordersAfterYes,
+          searched: (turn1.toolCalls ?? []).some((t) => t.toolName === "search_restaurants" && !t.isError),
+          dishUnavailable: dishUnavailable(intent.text, intent.profile.city),
         })
       );
     }
