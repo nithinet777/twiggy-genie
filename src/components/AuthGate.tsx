@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ShieldCheck, Sparkles, UtensilsCrossed } from "lucide-react";
 import { BrandMark } from "./BrandMark";
+import { FoodSlideshow } from "./FoodSlideshow";
 import { ThemeToggle } from "./ThemeToggle";
 
 const CITIES = ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"];
@@ -109,6 +110,8 @@ export function AuthGate({ onSuccess }: { onSuccess: () => void }) {
             3,000 dishes. Every allergen, diet, budget, and confirmation rule is enforced
             directly in server code and exposed over remote MCP.
           </p>
+
+          <FoodSlideshow />
 
           <div className="mt-8 grid max-w-md grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
