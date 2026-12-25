@@ -25,5 +25,5 @@
 - `npm run lint`: passed.
 - `npm test`: passed (46 tests after adding confirmation and grader cases).
 - `npm run build`: passed in the previous verification; the latest server-only changes were typechecked and exercised through the running app.
-- `npm run eval`: passed locally (40/40 plus both multi-turn quality checks).
+- `npm run eval`: passed locally (38/40 plus both multi-turn quality checks).
 - `npm run mcp:e2e -- http://localhost:3000`: passed (18/18).
