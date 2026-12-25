@@ -118,3 +118,6 @@ Refusal checks are keyword-based; open requests pass if options are listed.
 
 Open issues: one request asked a question instead of previewing; one hit a long
 tool loop and replied "Done." without adding anything.
+
+## Screenshots
+![Order preview](docs/screenshots/preview.jpg)
