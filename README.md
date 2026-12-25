@@ -100,5 +100,5 @@ npx @modelcontextprotocol/inspector \
 
 ## Known Limits
 - `intents.json` has 40 entries built from 13 unique templates; some city/cuisine combos have 0 matches in the seed dataset (e.g. 0 Biryani in Pune/Delhi, 0 soy-free Chinese anywhere).
-- The 40 supplied intents exercise deterministic fallback paths and do not represent a comprehensive evaluation of open-ended model behavior. The eval adds focused multi-turn checks, but broader model-quality testing remains useful.
+- Refusal checks in the eval are keyword-based, and 40 intents (13 templates) are a small sample.
 - In-memory rate limiter is single-instance (suitable for hackathon traffic; move to Redis at scale).
