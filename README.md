@@ -102,3 +102,19 @@ npx @modelcontextprotocol/inspector \
 - `intents.json` has 40 entries built from 13 unique templates; some city/cuisine combos have 0 matches in the seed dataset (e.g. 0 Biryani in Pune/Delhi, 0 soy-free Chinese anywhere).
 - Refusal checks in the eval are keyword-based, and 40 intents (13 templates) are a small sample.
 - In-memory rate limiter is single-instance (suitable for hackathon traffic; move to Redis at scale).
+
+## Eval results (25 Dec 2026, live deployment, gemini-3.5-flash-lite, 1 run)
+| Metric | Result |
+|---|---|
+| Task success | 37/40 (2 logic failures, 1 network error) |
+| Constraint violations | 0 |
+| Average tool calls | 2.48 |
+| Latency p50 / p95 | 17.9 s / 42.9 s |
+| Estimated cost per task | $0.0031 |
+| Multi-turn cart edit, above-₹2,000 confirmation | Passed |
+
+First strict run: 25/40. The main fix: "yes" did not place the order.
+Refusal checks are keyword-based; open requests pass if options are listed.
+
+Open issues: one request asked a question instead of previewing; one hit a long
+tool loop and replied "Done." without adding anything.

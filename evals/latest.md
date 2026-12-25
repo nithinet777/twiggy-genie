@@ -1,13 +1,13 @@
 # Twiggy Genie Eval Summary
 
-- **Date:** 2026-12-25T08:17:57.272Z
-- **Target:** http://localhost:3000
+- **Date:** 2026-12-25T08:51:31.464Z
+- **Target:** https://twiggy-genie-mu-kohl.vercel.app
 - **Intents per run:** 40
 - **Runs:** 1
 
 | Run | Model | Passed | Logic Fails | Infra Errors | Constraint Violations | Avg Tools | p50 (ms) | p95 (ms) | Avg Tokens | Avg Cost (USD) |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | none (deterministic) | 40/40 | 0 | 0 | 0 | 1.77 | 304 | 581 | 0 | 0 |
+| 1 | google:gemini-3.5-flash-lite | 37/40 | 2 | 1 | 0 | 2.48 | 17918 | 42947 | 12051 | 0.003082 |
 
 ## Multi-turn quality checks
 
