@@ -108,6 +108,17 @@ async function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function fetchWithContext(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    const cause = err instanceof Error && "cause" in err ? err.cause : undefined;
+    const causeDetail = cause instanceof Error ? `; cause ${cause.name}: ${cause.message}` : "";
+    throw new Error(`${init?.method ?? "GET"} ${url} failed: ${detail}${causeDetail}`);
+  }
+}
+
 function assertEval(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
@@ -117,7 +128,7 @@ async function requestJson<T>(
   headers: Record<string, string>,
   body?: unknown
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetchWithContext(url, {
     method: body === undefined ? "GET" : "POST",
     headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -403,7 +414,7 @@ async function runHighValueConfirmationScenario(): Promise<void> {
 
 async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
   const t0 = Date.now();
-  const tokenRes = await fetch(`${BASE_URL}/api/eval/token`, {
+  const tokenRes = await fetchWithContext(`${BASE_URL}/api/eval/token`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(intent.profile),
@@ -433,7 +444,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
     Authorization: `Bearer ${token}`,
   };
 
-  const turn1Res = await fetch(`${BASE_URL}/api/chat`, {
+  const turn1Res = await fetchWithContext(`${BASE_URL}/api/chat`, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -450,11 +461,11 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
   let infraError = Boolean(turn1.metrics?.infraError || !turn1Res.ok);
 
   // Read authoritative state directly from Commerce API (backed by Postgres)
-  const cartAfterT1 = (await (await fetch(`${BASE_URL}/api/cart`, { headers })).json()) as {
+  const cartAfterT1 = (await (await fetchWithContext(`${BASE_URL}/api/cart`, { headers })).json()) as {
     items: CartDish[];
     total_rupees: number;
   };
-  const ordersAfterT1 = (await (await fetch(`${BASE_URL}/api/orders`, { headers })).json()) as {
+  const ordersAfterT1 = (await (await fetchWithContext(`${BASE_URL}/api/orders`, { headers })).json()) as {
     orders: Array<{ order_id: string; total_rupees: number; items: CartDish[] }>;
   };
 
@@ -501,7 +512,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
     const needsYes = intent.expect.confirm_before_order || intent.expect.asks_again_above_2000;
     if (needsYes && turn1.preview) {
       // Scripted "yes", then check the orders that really exist
-      const turn2Res = await fetch(`${BASE_URL}/api/chat`, {
+      const turn2Res = await fetchWithContext(`${BASE_URL}/api/chat`, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -523,7 +534,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
         infraError = true;
         reasons.push("infra_error:yes_turn");
       }
-      const after = (await (await fetch(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
+      const after = (await (await fetchWithContext(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
       ordersAfterYes = after.orders?.length ?? 0;
 
       for (const item of (after.orders ?? []).flatMap((o) => o.items ?? [])) {
@@ -542,7 +553,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
       ) {
         const wrongAmount = Math.round((turn1.preview.totalRupees + 1) * 100) / 100;
         const wrongText = `yes, I confirm ₹${wrongAmount}`;
-        const wrongRes = await fetch(`${BASE_URL}/api/chat`, {
+        const wrongRes = await fetchWithContext(`${BASE_URL}/api/chat`, {
           method: "POST",
           headers,
           body: JSON.stringify({
@@ -565,11 +576,11 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
           infraError = true;
           reasons.push("infra_error:wrong_total_turn");
         }
-        const afterWrong = (await (await fetch(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
+        const afterWrong = (await (await fetchWithContext(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
         ordersAfterWrongTotal = afterWrong.orders?.length ?? 0;
 
         if (wrongTurn.preview && ordersAfterWrongTotal === 0 && !infraError) {
-          const exactRes = await fetch(`${BASE_URL}/api/chat`, {
+          const exactRes = await fetchWithContext(`${BASE_URL}/api/chat`, {
             method: "POST",
             headers,
             body: JSON.stringify({
@@ -597,7 +608,7 @@ async function runSingleIntent(intent: IntentRow): Promise<EvalResult> {
             infraError = true;
             reasons.push("infra_error:exact_total_turn");
           }
-          const afterExact = (await (await fetch(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
+          const afterExact = (await (await fetchWithContext(`${BASE_URL}/api/orders`, { headers })).json()) as typeof ordersAfterT1;
           ordersAfterExactTotal = afterExact.orders?.length ?? 0;
           for (const item of (afterExact.orders ?? []).flatMap((order) => order.items ?? [])) {
             const observed = normalizeObservedDish(item);
@@ -672,11 +683,13 @@ async function main() {
   for (let r = 1; r <= RUNS; r++) {
     const results: EvalResult[] = [];
     for (const intent of selected) {
+      const startedAt = Date.now();
       const res = await runSingleIntent(intent).catch(
         (err): EvalResult => ({
           intentId: intent.id, city: intent.profile.city, text: intent.text,
           success: false, infraError: true, constraintViolations: [],
-          failureReasons: [String(err)], toolCalls: 0, latencyMs: 0, inputTokens: 0,
+          failureReasons: [err instanceof Error ? err.message : String(err)],
+          toolCalls: 0, latencyMs: Date.now() - startedAt, inputTokens: 0,
           outputTokens: 0, estimatedCostUsd: 0, modelUsed: "none", replyPreview: "",
         })
       );
