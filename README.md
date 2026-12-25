@@ -1,4 +1,4 @@
-# Twiggy Genie
+﻿# Twiggy Genie
 
 Safe, diet- and allergen-checked Indian food ordering across **6 cities** (120 restaurants, 3,000 dishes) powered by a Commerce REST API, a remote **MCP server at `/mcp`**, and **Genie** — an ordering agent that enforces safety and confirmation rules in code.
 
@@ -93,7 +93,7 @@ npx @modelcontextprotocol/inspector \
 
 ## Architecture & Docs
 - [docs/SPEC.md](docs/SPEC.md) — Phase 0 audit of dataset, 40 intents, and 8 prompt injections
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Diagrams, layering, confirmation gate, and scale trade-offs
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Diagrams, layering, confirmation gate, and scale trade-offs
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Product & engineering decisions log
 - [docs/PROGRESS.md](docs/PROGRESS.md) — Live build checklist
 - [docs/FAILURES.md](docs/FAILURES.md) — Eval failure root-cause log (updated after running `npm run eval`)
