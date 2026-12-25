@@ -121,3 +121,6 @@ tool loop and replied "Done." without adding anything.
 
 ## Screenshots
 ![Order preview](docs/screenshots/preview.jpg)
+
+![Order tracking](docs/screenshots/order.jpg)
+![Diet refusal](docs/screenshots/refusal.jpg)
